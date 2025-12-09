@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mapa Hexagonal — Cidades (mínimo 4 hexes)</title>
+  <style>
+    :root{
+      --hex-size: 28; /* ajuste do tamanho do hex */
+      --gap: 2px;
+    }
+    body{
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      margin: 16px;
+      background: #f5f6f8;
+      color: #111;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    header{
+      width: 100%;
+      max-width: 1100px;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:12px;
+    }
+    h1{ font-size:18px; margin:0; }
+    .controls{
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+      align-items:center;
+    }
+    .controls select, .controls button {
+      padding:8px 10px;
+      border-radius:6px;
+      border:1px solid #d0d3d8;
+      background: white;
+      cursor:pointer;
+      font-size:14px;
+    }
+    .controls .info { font-size:13px; color:#444; padding-left:8px; }
+    main {
+      width:100%;
+      max-width:1100px;
+      display:flex;
+      gap:16px;
+      align-items:flex-start;
+    }
+    #map-wrap{
+      background: white;
+      border-radius:10px;
+      padding:12px;
+      box-shadow: 0 6px 18px rgba(16,24,40,0.06);
+      flex:1;
+    }
+    #svg-map{
+      width:100%;
+      height:720px;
+      display:block;
+      touch-action: none;
+      user-select: none;
+    }
+    .sidebar{
+      width:300px;
+      background: white;
+      padding:12px;
+      border-radius:10px;
+      box-shadow: 0 6px 18px rgba(16,24,40,0.04);
+    }
+    .toast{
+      margin-top:8px;
+      font-size:13px;
+      color:#842029;
+      background:#fff1f2;
+      border:1px solid #f5c2c7;
+      padding:8px;
+      border-radius:6px;
+      display:none;
+    }
+    .hex {
+      fill: #e7eef8;
+      stroke: #c6d6ea;
+      stroke-width:1;
+      transition:fill .12s, stroke .12s;
+      cursor: pointer;
+    }
+    .hex:hover{ fill:#d7e7ff; }
+    .city {
+      pointer-events: none;
+    }
+    .city-label {
+      font-size:12px;
+      text-anchor:middle;
+      dominant-baseline:middle;
+      fill:#073d6b;
+      font-weight:600;
+      pointer-events:none;
+    }
+    .coord-label {
+      font-size:10px;
+      fill:#234;
+      opacity:0.6;
+    }
+    .mode-toggle {
+      display:flex;
+      gap:6px;
+      align-items:center;
+    }
+    .btn-mode {
+      padding:6px 8px;
+      border-radius:6px;
+      border:1px solid #d0d3d8;
+      background:white;
+      cursor:pointer;
+      font-size:13px;
+    }
+    .btn-mode.active {
+      background:#073d6b;
+      color:white;
+      border-color:transparent;
+    }
+    footer{ font-size:13px; color:#555; width:100%; max-width:1100px; text-align:left; }
+    @media (max-width:900px){
+      main{flex-direction:column;}
+      #svg-map{ height:520px; }
+      .sidebar{ width:100%; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Mapa Hexagonal — Colocar cidades (mín. 4 hexes)</h1>
+    <div class="controls">
+      <label for="cols">Colunas:</label>
+      <select id="cols">
+        <option value="13">13</option>
+        <option value="17" selected>17</option>
+        <option value="21">21</option>
+      </select>
+      <label for="rows">Linhas:</label>
+      <select id="rows">
+        <option value="9">9</option>
+        <option value="11" selected>11</option>
+        <option value="15">15</option>
+      </select>
+      <button id="regen">Gerar mapa</button>
+      <div class="info">Clique em um hex para colocar uma cidade. Distância mínima: <strong>4 hexes</strong>.</div>
+    </div>
+  </header>
+
+  <main>
+    <div id="map-wrap">
+      <svg id="svg-map" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mapa hexagonal" />
+    </div>
+
+    <aside class="sidebar">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-weight:700">Informações</div>
+          <div style="font-size:13px;color:#555">Cidades colocadas: <span id="city-count">0</span></div>
+        </div>
+        <div class="mode-toggle">
+          <button class="btn-mode active" id="mode-add">Adicionar</button>
+          <button class="btn-mode" id="mode-remove">Remover</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <button id="reset" style="background:#073d6b;color:white;border:none;padding:8px;border-radius:6px;cursor:pointer;width:100%;">Resetar mapa</button>
+      </div>
+
+      <div class="toast" id="toast"></div>
+
+      <div style="margin-top:12px;">
+        <div style="font-weight:700;margin-bottom:6px;">Cidades</div>
+        <ol id="city-list" style="padding-left:18px;margin:0;font-size:13px;color:#222;"></ol>
+      </div>
+      <div style="margin-top:12px;font-size:12px;color:#444;">
+        Dica: o cálculo de distância entre hexes usa coordenadas cúbicas/axiais (algoritmo clássico de distância hex).
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    Implementação: hexes pointy-top, coordenadas axiais (q, r). Distância hex: (|dx|+|dy|+|dz|)/2.
+  </footer>
+
+  <script>
+  (function(){
+    /* ========== CONFIG ========= */
+    const MIN_CITY_DISTANCE = 4; // requisito do usuário
+    const hexSize = Number(getComputedStyle(document.documentElement).getPropertyValue('--hex-size')) || 28;
+    const sqrt3 = Math.sqrt(3);
+
+    /* ========== ESTADO ========= */
+    let cols = 17, rows = 11;
+    let hexes = []; // lista de hex objects {q,r, cx, cy, id}
+    let cities = []; // lista de cidades {q,r, id, name}
+    let mode = 'add'; // or 'remove'
+    let svg, gHexes, gCities;
+
+    /* ========== ELEMENTOS ========= */
+    const svgEl = document.getElementById('svg-map');
+    const colsSelect = document.getElementById('cols');
+    const rowsSelect = document.getElementById('rows');
+    const regenBtn = document.getElementById('regen');
+    const resetBtn = document.getElementById('reset');
+    const toast = document.getElementById('toast');
+    const cityCountEl = document.getElementById('city-count');
+    const cityList = document.getElementById('city-list');
+    const modeAddBtn = document.getElementById('mode-add');
+    const modeRemoveBtn = document.getElementById('mode-remove');
+
+    /* ========== MATH: axial <-> pixel (pointy-top) ========= */
+    function axialToPixel(q, r, s = hexSize){
+      const x = s * sqrt3 * (q + r/2);
+      const y = s * 3/2 * r;
+      return {x, y};
+    }
+
+    // convert pixel to axial using cube rounding
+    function pixelToAxial(x, y, s = hexSize){
+      // fractional axial
+      const r = (2/3) * y / s;
+      const q = (x / (sqrt3 * s)) - r/2;
+      // convert to cube coords
+      let cx = q;
+      let cz = r;
+      let cy = -cx - cz;
+      // round cube
+      let rx = Math.round(cx);
+      let ry = Math.round(cy);
+      let rz = Math.round(cz);
+      // correction
+      const xDiff = Math.abs(rx - cx);
+      const yDiff = Math.abs(ry - cy);
+      const zDiff = Math.abs(rz - cz);
+      if (xDiff > yDiff && xDiff > zDiff) {
+        rx = -ry - rz;
+      } else if (yDiff > zDiff) {
+        ry = -rx - rz;
+      } else {
+        rz = -rx - ry;
+      }
+      return {q: rx, r: rz};
+    }
+
+    // hex distance in axial coords
+    function hexDistance(a, b){
+      const x1 = a.q, z1 = a.r, y1 = -x1 - z1;
+      const x2 = b.q, z2 = b.r, y2 = -x2 - z2;
+      return (Math.abs(x1 - x2) + Math.abs(y1 - y2) + Math.abs(z1 - z2)) / 2;
+    }
+
+    /* ========== RENDER ========= */
+    function createSVG(tag){
+      return document.createElementNS('http://www.w3.org/2000/svg', tag);
+    }
+
+    function drawHexPath(cx, cy, s = hexSize){
+      // pointy-top hex corners
+      const pts = [];
+      for (let i=0;i<6;i++){
+        const angle = Math.PI/180 * (60*i - 30); // -30 to align pointy-top
+        const px = cx + s * Math.cos(angle);
+        const py = cy + s * Math.sin(angle);
+        pts.push(`${px.toFixed(3)},${py.toFixed(3)}`);
+      }
+      return pts.join(' ');
+    }
+
+    function genMap(){
+      // clear state
+      hexes = [];
+      cities = [];
+      cityList.innerHTML = '';
+      cityCountEl.textContent = '0';
+      toast.style.display = 'none';
+
+      // read selects
+      cols = parseInt(colsSelect.value,10);
+      rows = parseInt(rowsSelect.value,10);
+
+      // create svg structure
+      svgEl.innerHTML = '';
+      svg = svgEl;
+      gHexes = createSVG('g'); gHexes.setAttribute('id','g-hexes');
+      gCities = createSVG('g'); gCities.setAttribute('id','g-cities');
+      svg.appendChild(gHexes);
+      svg.appendChild(gCities);
+
+      // generate rectangular axial grid (odd-q/offset not needed — we'll just use axial q,r range)
+      // We'll center the map in svg by computing extents.
+      const padding = 12;
+      const allCenters = [];
+      for (let r = 0; r < rows; r++){
+        for (let q = 0; q < cols; q++){
+          // We want axial coords centered around 0 to keep math consistent; shift
+          // map so q in [q0..] but store axial based on offset from center
+          const q_axial = q - Math.floor(cols/2);
+          const r_axial = r - Math.floor(rows/2);
+          const {x, y} = axialToPixel(q_axial, r_axial);
+          allCenters.push({q:q_axial, r:r_axial, x, y});
+        }
+      }
+      // compute bounding box
+      const xs = allCenters.map(c=>c.x);
+      const ys = allCenters.map(c=>c.y);
+      const minX = Math.min(...xs) - hexSize - padding;
+      const maxX = Math.max(...xs) + hexSize + padding;
+      const minY = Math.min(...ys) - hexSize - padding;
+      const maxY = Math.max(...ys) + hexSize + padding;
+      const vbW = maxX - minX;
+      const vbH = maxY - minY;
+      svg.setAttribute('viewBox', `${minX} ${minY} ${vbW} ${vbH}`);
+
+      // draw hexes
+      let idCounter = 0;
+      for (const c of allCenters){
+        const path = createSVG('polygon');
+        path.setAttribute('points', drawHexPath(c.x, c.y));
+        path.setAttribute('class','hex');
+        path.dataset.q = c.q;
+        path.dataset.r = c.r;
+        path.dataset.id = idCounter++;
+        path.addEventListener('click', onHexClick);
+        // optional: show small coordinate labels
+        gHexes.appendChild(path);
+        hexes.push({q:c.q, r:c.r, cx:c.x, cy:c.y, el:path});
+      }
+    }
+
+    /* ========== UI & ACTIONS ========= */
+    function onHexClick(ev){
+      ev.stopPropagation();
+      const target = ev.currentTarget;
+      const q = parseInt(target.dataset.q,10);
+      const r = parseInt(target.dataset.r,10);
+      if (mode === 'add') {
+        attemptAddCity({q,r});
+      } else {
+        attemptRemoveCity({q,r});
+      }
+    }
+
+    function attemptAddCity(coord){
+      // check min distance
+      for (const c of cities){
+        const d = hexDistance(c, coord);
+        if (d < MIN_CITY_DISTANCE){
+          showToast(`Distância insuficiente: cidade existente em (${c.q},${c.r}) — distância ${d.toFixed(0)} < ${MIN_CITY_DISTANCE}`);
+          return;
+        }
+      }
+      placeCity(coord);
+    }
+
+    function attemptRemoveCity(coord){
+      // find a city exactly in coord (exact match)
+      const idx = cities.findIndex(c=>c.q===coord.q && c.r===coord.r);
+      if (idx !== -1){
+        removeCityByIndex(idx);
+      } else {
+        showToast('Nenhuma cidade nesse hex para remover.');
+      }
+    }
+
+    function placeCity(coord){
+      const id = `city-${cities.length+1}`;
+      const name = `Cidade ${cities.length+1}`;
+      cities.push({q:coord.q, r:coord.r, id, name});
+      renderCities();
+      updateCityList();
+      showToast(`Cidade "${name}" colocada em (${coord.q},${coord.r})`, 1600, true);
+    }
+
+    function removeCityByIndex(idx){
+      const removed = cities.splice(idx,1)[0];
+      renderCities();
+      updateCityList();
+      showToast(`Cidade "${removed.name}" removida.`, 1200, true);
+    }
+
+    function renderCities(){
+      gCities.innerHTML = '';
+      let i=1;
+      for (const c of cities){
+        const {x,y} = axialToPixel(c.q, c.r);
+        // group
+        const g = createSVG('g');
+        g.setAttribute('class','city');
+        // circle marker
+        const circle = createSVG('circle');
+        circle.setAttribute('cx', x);
+        circle.setAttribute('cy', y);
+        circle.setAttribute('r', hexSize*0.5);
+        circle.setAttribute('fill', '#ffdf6b');
+        circle.setAttribute('stroke', '#b57f00');
+        circle.setAttribute('stroke-width', 2);
+        // label
+        const label = createSVG('text');
+        label.setAttribute('x', x);
+        label.setAttribute('y', y);
+        label.setAttribute('class','city-label');
+        label.textContent = String(i);
+        // append
+        g.appendChild(circle);
+        g.appendChild(label);
+        gCities.appendChild(g);
+        i++;
+      }
+      cityCountEl.textContent = String(cities.length);
+    }
+
+    function updateCityList(){
+      cityList.innerHTML = '';
+      cities.forEach((c,idx)=>{
+        const li = document.createElement('li');
+        li.textContent = `${c.name} — (${c.q}, ${c.r}) — dist mínima: ${MIN_CITY_DISTANCE}`;
+        li.style.marginBottom = '6px';
+        cityList.appendChild(li);
+      });
+      cityCountEl.textContent = String(cities.length);
+    }
+
+    function showToast(msg, time=2400, auto=true){
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      clearTimeout(toast._t);
+      if (auto){
+        toast._t = setTimeout(()=> toast.style.display='none', time);
+      }
+    }
+
+    /* ========== EVENTS UI ========= */
+    regenBtn.addEventListener('click', ()=> {
+      genMap();
+    });
+    resetBtn.addEventListener('click', ()=>{
+      genMap();
+    });
+    colsSelect.addEventListener('change', ()=> {});
+    rowsSelect.addEventListener('change', ()=> {});
+
+    modeAddBtn.addEventListener('click', ()=>{
+      mode = 'add';
+      modeAddBtn.classList.add('active');
+      modeRemoveBtn.classList.remove('active');
+      showToast('Modo: adicionar cidades', 900, true);
+    });
+    modeRemoveBtn.addEventListener('click', ()=>{
+      mode = 'remove';
+      modeRemoveBtn.classList.add('active');
+      modeAddBtn.classList.remove('active');
+      showToast('Modo: remover cidades', 900, true);
+    });
+
+    // clicking on empty background should hide toast
+    svgEl.addEventListener('click', (ev)=>{
+      // get pixel coords relative to svg viewbox
+      // but for simplicity: hide toasts on background click
+      toast.style.display = 'none';
+      // also support adding by clicking empty space (we're using polygon click events only)
+    });
+
+    // keyboard shortcuts
+    window.addEventListener('keydown', (ev)=>{
+      if (ev.key === 'r'){ genMap(); }
+      if (ev.key === 'a'){ mode = 'add'; modeAddBtn.classList.add('active'); modeRemoveBtn.classList.remove('active'); }
+      if (ev.key === 'd'){ mode = 'remove'; modeRemoveBtn.classList.add('active'); modeAddBtn.classList.remove('active'); }
+    });
+
+    // initial generation
+    genMap();
+
+    // expose some functions for debugging
+    window._hexMap = {
+      hexDistance,
+      axialToPixel,
+      pixelToAxial,
+      getCities: ()=> cities.slice(),
+      placeCityByAxial: (q,r)=> placeCity({q,r})
+    };
+  })();
+  </script>
+</body>
+</html>
